@@ -639,7 +639,7 @@ def extract_cli_text(raw: str) -> str:
     return "\n".join(parts)
 
 
-def run_skill_research(prompt: str, timeout: int) -> str:
+def run_skill_research(prompt: str, timeout: int, model: Optional[str] = None) -> str:
     """调用本机 opencode CLI（与 src/llm/local_cli_backend.py 的 preset 一致）。"""
     configured = os.environ.get("OPENCODE_BIN", "opencode")
     executable = shutil.which(configured) or configured
@@ -651,7 +651,10 @@ def run_skill_research(prompt: str, timeout: int) -> str:
             "请读取附带的研究简报，按其中指定的金融 skill 完成研究，"
             "只输出最终结论与要求的 JSON 数组。"
         )
-        command = [executable, "--pure", "run", "--format", "json", instruction, "--file", prompt_path]
+        command = [executable, "--pure", "run", "--format", "json"]
+        if model:
+            command += ["--model", model]
+        command += [instruction, "--file", prompt_path]
         completed = subprocess.run(
             command,
             cwd=str(Path(__file__).resolve().parent.parent),
@@ -735,7 +738,7 @@ def run_full_pipeline(args: argparse.Namespace) -> None:
         print("[research] 已跳过 opencode CLI 调用")
         return
     try:
-        research = run_skill_research(prompt, args.research_timeout)
+        research = run_skill_research(prompt, args.research_timeout, args.model)
     except Exception as exc:
         print(f"[research] opencode CLI 调用失败: {exc}")
         return
@@ -743,6 +746,32 @@ def run_full_pipeline(args: argparse.Namespace) -> None:
     report_path.write_text(research, encoding="utf-8")
     print(f"[research] 研究结果: {report_path}")
 
+    picks = parse_picks(research)
+    if picks is None:
+        print(research)
+        return
+    print("次日候选（skill 输出，预估涨幅为情景假设，非投资建议）:")
+    for item in picks:
+        print(
+            f"- {item.get('id', '?')} | {item.get('name', '')} | "
+            f"{item.get('estimated_gain_pct', '待验证')} | {item.get('reason', '')}"
+        )
+
+
+def run_research_only(prompt_path: Path, args: argparse.Namespace) -> None:
+    """复用已生成的研究简报，只补跑 opencode CLI 研究并写出次日候选。"""
+    prompt = prompt_path.read_text(encoding="utf-8")
+    match = re.search(r"(\d{4}-\d{2}-\d{2})", prompt_path.stem)
+    as_of = match.group(1) if match else datetime.now().strftime("%Y-%m-%d")
+    try:
+        research = run_skill_research(prompt, args.research_timeout, args.model)
+    except Exception as exc:
+        print(f"[research] opencode CLI 调用失败: {exc}")
+        return
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    report_path = REPORT_DIR / f"next_day_picks_{as_of}.md"
+    report_path.write_text(research, encoding="utf-8")
+    print(f"[research] 研究结果: {report_path}")
     picks = parse_picks(research)
     if picks is None:
         print(research)
@@ -776,7 +805,13 @@ def main() -> None:
     parser.add_argument("--research-timeout", type=int, default=600)
     parser.add_argument("--prompt-only", action="store_true", help="只写研究简报，不调用 opencode CLI")
     parser.add_argument("--no-research", action="store_true", help="只输出规则候选与基本面")
+    parser.add_argument("--model", default=os.environ.get("OPENCODE_MODEL"), help="opencode 模型，如 opencode-go/hy4-flash")
+    parser.add_argument("--research-prompt", help="复用已有研究简报，只补跑 opencode CLI 研究")
     args = parser.parse_args()
+
+    if args.research_prompt:
+        run_research_only(Path(args.research_prompt), args)
+        return
 
     if not (args.demo or args.csv):
         run_full_pipeline(args)

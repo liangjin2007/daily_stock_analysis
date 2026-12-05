@@ -92,9 +92,14 @@ python learning/learningA.py --csv your_forward_adjusted.csv --no-backtest
 python learning/learningA.py
 python learning/learningA.py --prompt-only          # 只生成研究简报，不调 opencode
 python learning/learningA.py --top-per-side 3 --picks 5 --refresh
+
+# 长期持有模式（熊市防守，只用 jingshui 技能）
+python learning/learningA.py --strategy long-term --max-stocks 2000 --max-etfs 0 --long-term-candidates 60 --picks 10
 ```
 
-全市场模式流程：Baostock/AkShare 免费拉全部 `60xxxx` 股票与 ETF 代码 → `DataFetcherManager` 并发抓日线（本地缓存 12 小时）→ 规则各取前 N → 仅为短名单抓免费基本面（A 股走 AkShare）→ 写研究简报并调用本机 `opencode --pure run --format json --file`（`OPENCODE_BIN` 可改路径），在 prompt 中指定 `.opencode/skills/` 的金融 skill 研究次日候选 → 输出 ID / 原因 / 预估涨幅区间并保存到 `learning/reports/`。预估涨幅是规则基线 + LLM 情景假设，不是收益承诺；本机无 `opencode` CLI 时会打印失败原因并保留简报。
+`--strategy long-term` 不再看 60 日动量，而是按区间收益、年化波动、最大回撤、距区间高点、是否站上长期均线做长期稳健打分；研究简报只指定 `.opencode/skills/jingshui`（不使用 china-stock-research-orchestrator），按静水的“长线股权红利 / 被错杀优质蓝筹”框架分析，报告写到 `long_term_prompt_<日期>.md` 与 `long_term_picks_<日期>.md`。
+
+全市场模式流程：用 AkShare 当前上市列表拉 `60xxxx` 股票（不含退市），用同花顺/新浪 ETF 列表拉 ETF（剔除未上市/LOF 垃圾代码）→ 代码表缓存 12 小时 → `DataFetcherManager` 并发抓日线（成功缓存 12 小时、失败缓存 1 小时）→ 规则各取前 N → 仅为短名单抓免费基本面（A 股走 AkShare，ETF 跳过）→ 写研究简报并调用本机 `opencode --pure run --format json --file`（`OPENCODE_BIN` 可改路径），在 prompt 中指定 `.opencode/skills/` 的金融 skill 研究次日候选 → 输出 ID / 原因 / 预估涨幅区间并保存到 `learning/reports/`。数据源日志默认静默，加 `--verbose` 才显示逐条 WARNING；`--refresh` 同时刷新代码表与日线缓存。预估涨幅是规则基线 + LLM 情景假设，不是收益承诺。
 
 ## 6. 逐步学习路线
 
